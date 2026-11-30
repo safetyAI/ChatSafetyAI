@@ -54,7 +54,10 @@ Note: we do not currently offer plans for individuals, SafetyAI membership is fo
 - Numerous small bug fixes
 - Redacts personal names more selectively, reducing false positives on job titles
 - Added multimodal and multitool examples, improved audio inputs
+- Memory usage indication pill
 - Performance optimization
+- UI optimization
+- Dynamic chat history loading in the navigation bar
 
 ### 10-14-26
 - Phase 1 of dashboard next gen: advanced stats collection from conversations
