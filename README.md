@@ -43,15 +43,13 @@ Note: we do not currently offer plans for individuals, SafetyAI membership is fo
 - [ ] incognito mode 
 - [ ] advanced voice mode
 
-### 11-25-26
-
-- Now based on GPT-6.2
+### 11-30-26
+- Now based on the GPT-6.2 family
 - Can now make and intelligently combine multiple tools to address the same user request, from database search to photo annotation and PDF generation
 - Can now generate photos, blueprints, engineering diagrams, drawings, illustrations...
 - New file library tab allowing downloads and re-using files in a new conversation
 - The custom databases selected are now called intelligently, only if needed
-- Improved PPTX presentations
-- Improved PDF document generation that can match any desired style, including that of a reference PDF file uploaded or from a custom DB
+- Improved PPTX and PDF generation: better looking, and can match any desired style, including that of a reference PDF/PPTX file uploaded in chat or from a custom DB
 - Shows live tool activity and flags attachments that are still loading
 - Numerous small bug fixes
 - Redacts personal names more selectively, reducing false positives on job titles
