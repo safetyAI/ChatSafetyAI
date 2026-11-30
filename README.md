@@ -53,6 +53,7 @@ Note: we do not currently offer plans for individuals, SafetyAI membership is fo
 - Shows live tool activity and flags attachments that are still loading
 - Numerous small bug fixes
 - Redacts personal names more selectively, reducing false positives on job titles
+- Added multimodal and multitool examples, improved audio inputs
 
 ### 10-14-26
 - Phase 1 of dashboard next gen: advanced stats collection from conversations
