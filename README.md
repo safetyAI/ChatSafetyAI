@@ -56,8 +56,9 @@ Note: we do not currently offer plans for individuals, SafetyAI membership is fo
 - Added multimodal and multitool examples, improved audio inputs
 - Memory usage indication pill
 - Performance optimization
-- UI optimization
 - Dynamic chat history loading in the navigation bar
+- UI optimization, especially on mobiles
+- Progress Web App capability (can work full screen on mobile devices with a home screen button)
 
 ### 10-14-26
 - Phase 1 of dashboard next gen: advanced stats collection from conversations
