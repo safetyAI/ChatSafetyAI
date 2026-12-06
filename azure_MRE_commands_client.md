@@ -24,6 +24,14 @@ SEARCH_INDEXER="rag-indexer"                     # ..
 SEARCH_DATASOURCE="blob-datasource"              # ..
 SEARCH_SKILLSET="rag-skillset"                   # ..
 CHATBOT_WORKLOAD_PROFILE="chatbot-d4-mre"
+# Model endpoints. Set an override when the deployment is outside AISERVICES_NAME
+# or uses a different path or API version. Step 9 supplies the main-resource defaults.
+TEXT_RESPONSES_URL=""
+AUDIO_TRANSCRIPTIONS_URL=""
+# Optional image generation. Set both values from Foundry to enable it in Step 9.
+# Leave both empty to skip image settings when creating or updating these apps.
+IMAGE_DEPLOYMENT=""
+IMAGE_GENERATIONS_URL=""
 ```
 
 ### Log into the Azure Command Line Interface (CLI)
@@ -101,8 +109,9 @@ In Azure Portal:
   - gpt-6-luna
   - gpt-4o-transcribe
   - text-embedding-3-large
+  - For the image-generation tool, deploy a GPT Image model that supports PNG generation with automatic size, quality and moderation. Copy its deployment name and full HTTPS Images API generation URL into the user variables. The URL path must end in `/images/generations`. Include the API version if the deployment URL requires one.
   - **NOTE**: if giving custom names to your deployments, abide by [these rules](https://github.com/safetyAI/ChatSafetyAI/blob/main/GPT6_migration_guide.md#2-azure-deployment-name-naming-convention)
-  - NOTE: due to region availability, Azure may silently deploy one or more models in a different resource than `AISERVICES_NAME`. Save the names of the new resources created by Azure and pass them as `OUTSIDE_RESOURCES` at the beginning of Step 9.
+  - NOTE: due to region availability, Azure may silently deploy one or more models in a different resource than `AISERVICES_NAME`. Save the names of the new resources created by Azure. At the beginning of Step 9, list each one in `OUTSIDE_RESOURCES` if the chatbot calls it and in `UTILITIES_OUTSIDE_RESOURCES` if Utilities calls it. If both services call it, include it in both lists. An external image-generation resource goes in the Utilities list.
   - NOTE: in "Customize", for all models:
     - Opt out of automatic model version upgrades !!!
     - Check quotas! If less than 1k requests per minute (RPM) and 1M tokens per minute (TPM), request increase here: https://aka.ms/oai/quotaincrease
@@ -503,14 +512,28 @@ MAIN_ENDPOINT=$(az cognitiveservices account show \
   --query properties.endpoint \
   --output tsv)
 
+# Verify where each deployment actually lives. In particular, set the audio override
+# above for an MRE whose transcription deployment is in another resource.
+TEXT_RESPONSES_URL="${TEXT_RESPONSES_URL:-${MAIN_ENDPOINT%/}/openai/responses?api-version=2025-04-01-preview}"
+AUDIO_TRANSCRIPTIONS_URL="${AUDIO_TRANSCRIPTIONS_URL:-${MAIN_ENDPOINT%/}/openai/deployments/gpt-4o-transcribe/audio/transcriptions?api-version=2025-03-01-preview}"
+
+# Validate optional image settings before updating either service.
+if [[ -n "$IMAGE_DEPLOYMENT" || -n "$IMAGE_GENERATIONS_URL" ]]; then
+    : "${IMAGE_DEPLOYMENT:?Set IMAGE_DEPLOYMENT to the Foundry image deployment name}"
+    : "${IMAGE_GENERATIONS_URL:?Set IMAGE_GENERATIONS_URL to the full Foundry image generation URL}"
+fi
+
 # --- DEFINE OUTSIDE RESOURCES ---
 # List all your outside resources inside the parentheses, separated by spaces.
 # Example: OUTSIDE_RESOURCES=('resource1-name' 'resource2-name')
-# If all models were deployed in AISERVICES_NAME, leave it empty: OUTSIDE_RESOURCES=()
-OUTSIDE_RESOURCES=('tixie-ml1ae2pw-eastus2')
+# If all models were deployed in AISERVICES_NAME, leave both arrays empty: ().
+# List each resource once per service that calls it. Both services may call text
+# and audio models. Only Utilities calls the image-generation model.
+OUTSIDE_RESOURCES=()            # Chatbot, e.g. ('my-external-audio')
+UTILITIES_OUTSIDE_RESOURCES=()  # Utilities, e.g. ('my-external-audio' 'my-external-images')
 
 # Verify they all exist
-for resource in "${OUTSIDE_RESOURCES[@]}"; do
+for resource in "${OUTSIDE_RESOURCES[@]}" "${UTILITIES_OUTSIDE_RESOURCES[@]}"; do
     echo "🔍 Verifying existence of Outside Resource: '$resource'..."
     check_rg=$(az cognitiveservices account list --query "[?name=='$resource'].resourceGroup" --output tsv)
     
@@ -534,7 +557,8 @@ HOST_UTILITIES=$(az webapp show \
 
 az webapp config appsettings set \
   --name csai-mre-utilities \
-  --resource-group $RESOURCE_GROUP \
+  --resource-group "$RESOURCE_GROUP" \
+  --output none \
   --settings \
     AZURE_STORAGE_ACCOUNT="$STORAGE_ACCOUNT" \
     AZURE_STORAGE_ACCOUNT_CONTAINER_NAME=database \
@@ -544,16 +568,25 @@ az webapp config appsettings set \
     UTILITIES_ADDRESS="https://$HOST_UTILITIES/" \
     OPENAI_MODEL_NAME_FAST="gpt-6-luna" \
     OPENAI_MODEL_NAME_MAIN="gpt-6.1-sol" \
-    DEBUG_LLM_PAYLOAD=TRUE \
+    DEBUG_LLM_PAYLOAD=FALSE \
+    DEBUG_LOG_SIGNED_URLS=FALSE \
     AZURE_DOC_INTEL_ADDRESS="${MAIN_ENDPOINT}" \
     AZURE_MODERATION_ADDRESS="${MAIN_ENDPOINT}contentsafety/text:analyze?api-version=2024-09-01" \
     AZURE_VISION_ADDRESS="${MAIN_ENDPOINT}" \
     AZURE_LANGUAGE_ADDRESS="${MAIN_ENDPOINT}" \
-    AZURE_OPENAI_RESPONSES_ADDRESS="https://csai-aiservices-mre.cognitiveservices.azure.com/openai/responses?api-version=2025-04-01-preview" \
-    AZURE_OPENAI_ADDRESS_AUDIO="https://tixie-ml1ae2pw-eastus2.cognitiveservices.azure.com/openai/deployments/gpt-4o-transcribe/audio/transcriptions?api-version=2025-03-01-preview"
+    AZURE_OPENAI_RESPONSES_ADDRESS="$TEXT_RESPONSES_URL" \
+    AZURE_OPENAI_ADDRESS_AUDIO="$AUDIO_TRANSCRIPTIONS_URL" \
+    ${IMAGE_DEPLOYMENT:+"AZURE_OPENAI_IMAGE_DEPLOYMENT=$IMAGE_DEPLOYMENT"} \
+    ${IMAGE_GENERATIONS_URL:+"AZURE_OPENAI_ADDRESS_IMAGES=$IMAGE_GENERATIONS_URL"}
 ```
 
-After initial verifications, `DEBUG_LLM_PAYLOAD` can be set to `FALSE` to avoid spamming the logs.
+When you supply both image values, this command configures the Utilities Web App to call the image model. Bash omits those two arguments when the values are empty, preserving any existing settings.
+
+Keep `DEBUG_LLM_PAYLOAD=FALSE` on both services and `DEBUG_TOOL_CONTEXT=FALSE` on the chatbot for client deployments. If you temporarily enable `DEBUG_LLM_PAYLOAD` for initial verifications, set it back to `FALSE` afterwards to avoid flooding the logs with request payloads and instructions. Apply the settings to each Azure environment, including when promoting an existing Docker image. Changing a setting affects processes started with the new configuration and future logs. `RECORD_LOGS=TRUE` retains chatbot session diagnostics. Disabling session recording still allows container console output.
+
+`DEBUG_TOOL_CONTEXT=TRUE` adds chatbot context diagnostics that can include search terms and retrieved text. Automatic multi-tool calls work with the existing model, endpoint and tool settings. They require no additional environment variable.
+
+Routine diagnostics include operations, HTTP status, retry information and correlation IDs. Keep `DEBUG_LOG_SIGNED_URLS` unset or `FALSE` on both services. The commands explicitly apply `FALSE` to replace any old `TRUE` values during an upgrade.
 
 To enable chat search engine and memory recording, add these variables:
 
@@ -636,17 +669,23 @@ Needed when updating folder naming conventions, or performing structural changes
 - Rerun the Search Service configuration script (you may use [these commands](https://github.com/safetyAI/ChatSafetyAI/blob/main/configure_azure_search_enterprise_README.md#verification--debugging-commands) to check everything went fine)
 - Start the Utilities App Service, check the logs, visit `<utilities-service-address>/debug/sharepoint_sync`
 
-To perform the LLM-based qualitative analyses needed by the new version of the dashboard:
+To perform the LLM-based qualitative analyses needed by the new version of the dashboard, apply the following settings to Utilities even if SharePoint is disabled. Use the same company name as the chatbot. For `DASHBOARD_INSIGHTS_MODEL`, use `gpt-6-luna` or your custom deployment name.
 
 ```bash
-DASHBOARD_INSIGHTS_ENABLED=TRUE
-DASHBOARD_INSIGHTS_MAX_WORKERS=2
-DASHBOARD_INSIGHTS_MAX_NEW_CALLS=100
-DASHBOARD_INSIGHTS_INTERVAL_SECONDS=43200
-DASHBOARD_INSIGHTS_REASONING_EFFORT=medium
-DASHBOARD_INSIGHTS_MODEL=gpt-6-luna (or your custom deployment name)
-DASHBOARD_INSIGHTS_MIN_CHANGED_CONVERSATIONS=1
-DASHBOARD_INSIGHTS_MAX_REPORT_AGE_HOURS=12
+az webapp config appsettings set \
+  --name csai-mre-utilities \
+  --resource-group "$RESOURCE_GROUP" \
+  --output none \
+  --settings \
+    COMPANY_NAME="$COMPANY_NAME" \
+    DASHBOARD_INSIGHTS_ENABLED=TRUE \
+    DASHBOARD_INSIGHTS_MAX_WORKERS=2 \
+    DASHBOARD_INSIGHTS_MAX_NEW_CALLS=100 \
+    DASHBOARD_INSIGHTS_INTERVAL_SECONDS=43200 \
+    DASHBOARD_INSIGHTS_REASONING_EFFORT=medium \
+    DASHBOARD_INSIGHTS_MODEL="gpt-6-luna" \
+    DASHBOARD_INSIGHTS_MIN_CHANGED_CONVERSATIONS=1 \
+    DASHBOARD_INSIGHTS_MAX_REPORT_AGE_HOURS=12
 ```
 
 **Debugging Endpoints**
@@ -684,7 +723,7 @@ Query the endpoints below to see:
 
 - **Resource Limits**:
   - RAM usage within a replica is a baseline of roughly 350/400 MB (shared by all sessions hosted by that replica), plus approximately 110 MB per session
-  - It's therefore recommended to use 0.5 vCPU and 2 GB RAM per replica. Each replica can thus serve 3 concurrent sessions before seeing performance degradation (CPU being the bottleneck here). There's a small risk of stalling due to all sessions within the same replica sharing the same R process, but all long-running, blocking operations are being externalized to an asynchronous endpoint in the utilities API (work in progress), so that risk should be eliminated soon.
+  - It's therefore recommended to use 0.5 vCPU and 2 GB RAM per replica. Each replica can thus serve 3 concurrent sessions before seeing performance degradation (CPU being the bottleneck here). There's a small risk of stalling due to all sessions within the same replica sharing the same R process. Work is in progress to move blocking operations to an asynchronous endpoint in the Utilities API. Allow for stalls from synchronous operations when sizing the current release.
   - A D4 [dedicated workload profile]([https://learn.microsoft.com/en-us/azure/container-apps/workload-profiles-overview](https://learn.microsoft.com/en-us/azure/container-apps/workload-profiles-overview#dedicated-profile-details)) has 4 vCPU and 16 GB RAM, allowing 7 replicas to start and thus `7 x 3 = 21` concurrent users before seeing performance degradation.
   - The Azure scaling mechanism doesn't know which replicas are hosting active sessions or not, it only starts and stops replicas based on global metrics and thresholds (e.g., CPU load, HTTP requests). This can cause app greyouts (sudden crash) when Azure reclaims a replica that has an active session in it (the container stops and the websocket connection is terminated). The only way to prevent that is to forbid Azure to scale-in, by setting `min nb of replicas = max nb of replicas`. This doesn't increase cost, as the cost of a dedicated workload profile instance is based on the number of instances reserved rather than on replica runtime.
   - With this strategy, make sure to stop the application before triggering a new revision: in single-revision mode, Azure's zero-downtime keeps the old revision running while bringing the new revision up to the same replica count, temporarily requiring capacity for twice the replicas. The following Azure CLI commands can be used at the beginning / the end of the pipeline:
@@ -741,6 +780,9 @@ az containerapp update \
     MAX_RECORDING_TIME_MINS=5 \
     DISABLE_KEEPALIVE=TRUE \
     RECORD_LOGS=TRUE \
+    DEBUG_LLM_PAYLOAD=FALSE \
+    DEBUG_LOG_SIGNED_URLS=FALSE \
+    DEBUG_TOOL_CONTEXT=FALSE \
     CHECK_USER_BUDGETS=FALSE \
     SHOW_CUSTOM_DB=TRUE \
     UTILITIES_ADDRESS="$UTILITIES_ADDRESS" \
@@ -751,19 +793,22 @@ az containerapp update \
     OPENAI_MODEL_NAME_HECA_ANNOTATION=gpt-6-astra \
     USE_HECA_ANNOTATION_SPECIALIST=TRUE \
     SEARCH_ENDPOINT="https://$SEARCH_SERVICE_NAME.search.windows.net" \
-    SEARCH_INDEXER="rag-indexer" \
-    SEARCH_INDEX="rag-index" \
+    SEARCH_INDEXER="$SEARCH_INDEXER" \
+    SEARCH_INDEX="$SEARCH_INDEX" \
     AZURE_STORAGE_ACCOUNT_CONTAINER_NAME=database \
     AZURE_STORAGE_ACCOUNT=$STORAGE_ACCOUNT \
     AZURE_MODERATION_ADDRESS="${MAIN_ENDPOINT}contentsafety/text:analyze?api-version=2024-09-01" \
     AZURE_VISION_ADDRESS="${MAIN_ENDPOINT}" \
     AZURE_LANGUAGE_ADDRESS="${MAIN_ENDPOINT}" \
-    AZURE_OPENAI_RESPONSES_ADDRESS=https://csai-aiservices-mre.cognitiveservices.azure.com/openai/responses?api-version=2025-04-01-preview \
-    AZURE_OPENAI_ADDRESS_AUDIO=https://tixie-ml1ae2pw-eastus2.cognitiveservices.azure.com/openai/deployments/gpt-4o-transcribe/audio/transcriptions?api-version=2025-03-01-preview \
+    AZURE_OPENAI_RESPONSES_ADDRESS="$TEXT_RESPONSES_URL" \
+    AZURE_OPENAI_ADDRESS_AUDIO="$AUDIO_TRANSCRIPTIONS_URL" \
     SHOW_MEMORIES=TRUE \
     SHOW_CHAT_SEARCH=TRUE \
-    USE_FILE_API=TRUE
+    USE_FILE_API=TRUE \
+    ${IMAGE_DEPLOYMENT:+ENABLE_IMAGE_GENERATION=TRUE}
 ```
+
+With the image deployment configured in Step 9a, this update enables the image-generation tool on the chatbot. After Step 10, ask the chatbot to generate a workplace safety illustration, then open the PNG from the chat and check its entry in the Library.
 
 ##### c. Dashboard
 
@@ -899,31 +944,38 @@ for assignment in "${assignments[@]}"; do
 done
 
 # --- [CONDITIONAL] Apply Outside Resource Permissions ---
-# Iterates through the OUTSIDE_RESOURCES array defined in Step 9
-if [ ${#OUTSIDE_RESOURCES[@]} -gt 0 ]; then
-    echo "=== 🌍 Applying Permissions for Outside Resources ==="
-    
-    for resource_name in "${OUTSIDE_RESOURCES[@]}"; do
-        # 1. Dynamically find the Resource Group for this specific outside resource
-        target_rg=$(az cognitiveservices account list --query "[?name=='$resource_name'].resourceGroup" --output tsv)
-        
-        if [ -n "$target_rg" ]; then
-            echo " > Granting Chatbot access to: $resource_name (RG: $target_rg)..."
-            # 2. Call helper function with the specific RG found
-            assign_role_to_containerapp_identity \
-                "csai-mre-chatbot" \
-                "$target_rg" \
-                "$resource_name" \
-                "cognitiveservices" \
-                "Cognitive Services OpenAI User"
-        else
-            echo "⚠️  WARNING: Could not find Resource Group for '$resource_name'. Skipping permission assignment."
-        fi
-    done
-else
-    echo "=== 🏠 Skipping Outside Permissions (List is empty) ==="
-fi
+# Iterate through the two arrays defined in Step 9. An empty list skips outside
+# role assignments for that identity. The standard grants above cover AISERVICES_NAME.
+grant_outside_inference() {
+  local app_name="$1" resource_name target_rg
+  shift
+  for resource_name in "$@"; do
+    # 1. Dynamically find the Resource Group for this specific outside resource
+    target_rg=$(az cognitiveservices account list \
+      --query "[?name=='$resource_name'].resourceGroup | [0]" --output tsv) || return 1
+    if [[ -z "$target_rg" ]]; then
+      echo "Could not locate Foundry resource $resource_name" >&2
+      return 1
+    fi
+    # 2. Call the helper with the resource group found above and the calling app
+    assign_role_to_containerapp_identity "$app_name" "$target_rg" "$resource_name" \
+      cognitiveservices "Cognitive Services OpenAI User" || return 1
+  done
+}
+grant_outside_inference csai-mre-chatbot "${OUTSIDE_RESOURCES[@]}" &&
+  grant_outside_inference csai-mre-utilities "${UTILITIES_OUTSIDE_RESOURCES[@]}"
 ```
+
+##### Optional compatibility settings
+
+Leave these unset for the current defaults. Apply the first two only when a client requests the older behavior. They activate whenever the variable exists, including an empty value or `FALSE`. Remove the setting to restore the current behavior.
+
+| Setting | Service | Effect |
+| --- | --- | --- |
+| `ENABLE_IMAGE_OFF_TOPIC_CHECK` | Utilities and the chatbot's legacy image-processing path | Restores image topic screening. Existing image safety checks continue independently. |
+| `USE_LEGACY_PHOTO_ANNOTATIONS` | Chatbot | Restores per-object colors and inline labels on newly annotated photos. |
+| `TOOL_WORKFLOW_CONTINUATION=FALSE` | Chatbot | Disables follow-up tool planning. |
+| `WEB_SEARCH_SINGLE_TOOL_DIRECT_RESPONSE=FALSE` | Chatbot | Restores a separate final-answer step for an eligible single web search. |
 
 Verify Configuration manually in the Azure AI Portal. On the Container:
  - Go to Portal > Container App > Identity
