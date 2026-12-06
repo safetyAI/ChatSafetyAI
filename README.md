@@ -48,6 +48,8 @@ Note: we do not currently offer plans for individuals, SafetyAI membership is fo
 - Photo annotations now group matching objects by color and number, with one legend entry per class and a count for repeated objects.
 - Optimized chat composer with contextual go-to-bottom button
 - Bug fix Library tab opens after deleting chat.
+- Shimmering effect improvement (progress messages)
+  
 
 ### 11-30-26
 - Now based on the GPT-6.2 family
