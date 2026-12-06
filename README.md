@@ -66,6 +66,7 @@ Note: we do not currently offer plans for individuals, SafetyAI membership is fo
 - Performance optimization
 - Dynamic chat history loading in the navigation bar
 - UI optimization, especially on mobiles
+- Accepted query now added directly to conversation with progress messages below it
 - Progressive Web App capability (can work full screen on mobile devices with a home icon)
 
 ### 10-14-26
