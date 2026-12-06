@@ -43,6 +43,12 @@ Note: we do not currently offer plans for individuals, SafetyAI membership is fo
 - [ ] incognito mode 
 - [ ] advanced voice mode
 
+### 12-06-26
+- Photo uploads now skip topic check by default to avoid false alarms and trust the users. Moderation (NSFW, adversarial...) and face/logo blurring still apply.
+- Photo annotations now group matching objects by color and number, with one legend entry per class and a count for repeated objects.
+- Optimized chat composer with contextual go-to-bottom button
+- Bug fix Library tab opens after deleting chat.
+
 ### 11-30-26
 - Now based on the GPT-6.2 family
 - Can now make and intelligently combine multiple tools to address the same user request, from database search to photo annotation and PDF generation
