@@ -103,13 +103,12 @@ az cognitiveservices account create \
 In Azure Portal:
 - a) Click "Generate Custom Domain name" to be able to use managed identities. Use the resource name (here, `$AISERVICES_NAME`), as the custom domain name.
 
-- b) Click "go to Azure AI Foundry portal", and on the "Models + endpoints" tab, deploy the following base models:
-  - gpt-6-astra
-  - gpt-6.1-sol
-  - gpt-6-luna
-  - gpt-4o-transcribe
-  - text-embedding-3-large
-  - For the image-generation tool, deploy a GPT Image model that supports PNG generation with automatic size, quality and moderation. Copy its deployment name and full HTTPS Images API generation URL into the user variables. The URL path must end in `/images/generations`. Include the API version if the deployment URL requires one.
+- b) Open the Azure AI Foundry portal and use **Models + endpoints** to check availability, quota and existing deployments for each role. The Step 9 examples use the text model names below as deployment names.
+  - `gpt-6.2-sol` for chatbot main replies and Utilities per-conversation safety analytics
+  - `gpt-6.2-astra` for the chatbot HECA and photo annotation specialist
+  - `gpt-6-luna` for fast calls on both services and for Utilities dashboard insights
+  - `gpt-4o-transcribe` for audio transcription and `text-embedding-3-large` for search embeddings
+  - For optional image generation, use `gpt-image-2.6-sunburst` if available with the required Images API support, or another GPT Image deployment that returns base64 PNG with automatic size, quality and moderation. Copy its actual deployment name into `IMAGE_DEPLOYMENT` and its full HTTPS Images API generation URL into `IMAGE_GENERATIONS_URL`. The URL path must end in `/images/generations`. Include the API version if the deployment URL requires one.
   - **NOTE**: if giving custom names to your deployments, abide by [these rules](https://github.com/safetyAI/ChatSafetyAI/blob/main/GPT6_migration_guide.md#2-azure-deployment-name-naming-convention)
   - NOTE: due to region availability, Azure may silently deploy one or more models in a different resource than `AISERVICES_NAME`. Save the names of the new resources created by Azure. At the beginning of Step 9, list each one in `OUTSIDE_RESOURCES` if the chatbot calls it and in `UTILITIES_OUTSIDE_RESOURCES` if Utilities calls it. If both services call it, include it in both lists. An external image-generation resource goes in the Utilities list.
   - NOTE: in "Customize", for all models:
@@ -248,10 +247,10 @@ echo "--- Starting Safe Region Prospector ---"
 for REGION in "${REGIONS[@]}"; do
     echo ""
     echo "Testing Region: $REGION..."
-    
+
     # 1. Create a temporary RG (Fast & Free)
     az group create --name "$TEMP_RG" --location "$REGION" --output none
-    
+
     # 2. Try to create a B1 Plan (Cheapest valid tier)
     az appservice plan create \
         --name "$TEST_PLAN" \
@@ -259,17 +258,17 @@ for REGION in "${REGIONS[@]}"; do
         --location "$REGION" \
         --sku B1 \
         --is-linux > /dev/null 2>&1
-    
+
     # 3. Check Result
     if [ $? -eq 0 ]; then
         echo "✅ SUCCESS! Region '$REGION' allowed creating a B1 plan."
         echo "-------------------------------------------------------"
         echo ">>> WINNING REGION: $REGION"
         echo "-------------------------------------------------------"
-        
+
         # Cleanup
         az group delete --name "$TEMP_RG" --yes --no-wait
-        
+
         # EXPORT THE VARIABLE SO WE CAN USE IT
         export APP_LOCATION=$REGION
         break
@@ -307,9 +306,9 @@ api_configs=(
 
 for config in "${api_configs[@]}"; do
   read -r app_name image_name port <<< "$config"
-  
+
   echo "Deploying Web App: $app_name..."
-  
+
   # Create Web App (automatically goes to West US 3 because of the Plan)
   az webapp create \
     --name "$app_name" \
@@ -536,7 +535,7 @@ UTILITIES_OUTSIDE_RESOURCES=()  # Utilities, e.g. ('my-external-audio' 'my-exter
 for resource in "${OUTSIDE_RESOURCES[@]}" "${UTILITIES_OUTSIDE_RESOURCES[@]}"; do
     echo "🔍 Verifying existence of Outside Resource: '$resource'..."
     check_rg=$(az cognitiveservices account list --query "[?name=='$resource'].resourceGroup" --output tsv)
-    
+
     if [ -z "$check_rg" ]; then
         echo "❌ ERROR: Could not find resource '$resource'. Please check the name."
         exit 1
@@ -547,6 +546,12 @@ done
 ```
 
 ##### a. Utilities API
+
+The chat-sync worker uses `OPENAI_MODEL_NAME_MAIN` twice per analyzed conversation. The first pass extracts safety situations, hazards and controls. The second extracts conversation insights and safety-meeting assessments. The company dashboard report uses `DASHBOARD_INSIGHTS_MODEL` when configured and falls back to the main model when that setting is empty.
+
+**Preserve existing conversation analytics during a model upgrade.** Older Utilities images include the model name in the analytics version, so switching models on an older image can start a paid backfill. Run the updated image before switching the deployment. It retains current results and applies the selected model to new or edited conversations and to work that was already pending. Changes to extraction instructions, schema, domain knowledge, reasoning effort or validator version can still require re-analysis.
+
+For migration from older images, Utilities recognizes records produced with `gpt-6.1-sol`, `gpt-6.2-sol` or the currently configured deployment name. If older records were produced with other custom names, set the optional Utilities app setting `ANALYTICS_LEGACY_MODEL_NAMES` to those exact previous names, separated by commas, before the first sync with the new image. Keep the setting available for recovery of older output blobs whose state checkpoint is missing. For the standard 6.1 Sol to 6.2 Sol upgrade, the defaults cover both names.
 
 ```bash
 HOST_UTILITIES=$(az webapp show \
@@ -567,7 +572,7 @@ az webapp config appsettings set \
     MAX_UPLOAD_MB=40 \
     UTILITIES_ADDRESS="https://$HOST_UTILITIES/" \
     OPENAI_MODEL_NAME_FAST="gpt-6-luna" \
-    OPENAI_MODEL_NAME_MAIN="gpt-6.1-sol" \
+    OPENAI_MODEL_NAME_MAIN="gpt-6.2-sol" \
     DEBUG_LLM_PAYLOAD=FALSE \
     AZURE_DOC_INTEL_ADDRESS="${MAIN_ENDPOINT}" \
     AZURE_MODERATION_ADDRESS="${MAIN_ENDPOINT}contentsafety/text:analyze?api-version=2024-09-01" \
@@ -668,7 +673,9 @@ Needed when updating folder naming conventions, or performing structural changes
 - Rerun the Search Service configuration script (you may use [these commands](https://github.com/safetyAI/ChatSafetyAI/blob/main/configure_azure_search_enterprise_README.md#verification--debugging-commands) to check everything went fine)
 - Start the Utilities App Service, check the logs, visit `<utilities-service-address>/debug/sharepoint_sync`
 
-To perform the LLM-based qualitative analyses needed by the new version of the dashboard, apply the following settings to Utilities even if SharePoint is disabled. Use the same company name as the chatbot. For `DASHBOARD_INSIGHTS_MODEL`, use `gpt-6-luna` or your custom deployment name.
+To perform the LLM-based qualitative analyses needed by the new version of the dashboard, apply the following settings to Utilities even if SharePoint is disabled. Use the same company name as the chatbot. For `DASHBOARD_INSIGHTS_MODEL`, use `gpt-6-luna` or its exact Azure deployment name.
+
+**Changing the company reporting model.** When dashboard insights are enabled, switching the effective reporting model triggers a company report refresh at the next normal scheduler check, even if the source conversations are unchanged. The publisher reads the saved per-conversation analytics and computes report results for the new model. This can incur new LLM charges. The last completed report stays published until its replacement is ready. If a job is in progress, Utilities archives its checkpoint. Leaving the setting empty makes the reporting model follow `OPENAI_MODEL_NAME_MAIN`, so changing Sol in that configuration can also trigger a report refresh.
 
 ```bash
 az webapp config appsettings set \
@@ -713,7 +720,7 @@ Query the endpoints below to see:
 - **Azure OpenAI Endpoints**:
   - `AZURE_OPENAI_RESPONSES_ADDRESS`: Resource-level static URL of the form: `{YOUR_ENDPOINT}openai/responses?api-version=2025-04-01-preview`
   - `AZURE_OPENAI_ADDRESS_AUDIO`: It requires an explicit deployment path of the form: `{YOUR_ENDPOINT}openai/deployments/gpt-4o-transcribe/audio/transcriptions?api-version=2025-03-01-preview`
-  - **Note:** You do not need separate address variables for individual models (like `gpt-5.5` or `gpt-4.1-mini`). The container routes all text and reasoning traffic through the single `AZURE_OPENAI_RESPONSES_ADDRESS` gateway. The Azure orchestrator reads the custom deployment name you specify in the model variables and matches it against your active project deployments internally.
+  - Each service sends text and reasoning calls to its own configured `AZURE_OPENAI_RESPONSES_ADDRESS`. The deployment names selected for that service must exist on the resource addressed by that URL. Steps 9a and 9b use the same text resource. Audio and image generation each have a separate endpoint, so they can be deployed elsewhere.
   - **Note:** `YOUR_ENDPOINT` can vary depending on whether the resource was deployed in your primary region or an outside resource silently selected due to regional availability. Always double-check your target endpoints directly in Azure AI Foundry.
 
 - **AI Services Endpoints**:
@@ -786,9 +793,9 @@ az containerapp update \
     UTILITIES_ADDRESS="$UTILITIES_ADDRESS" \
     PREDICTIONS_ADDRESS="$PREDICTIONS_ADDRESS" \
     NLP_ADDRESS="$NLP_ADDRESS" \
-    OPENAI_MODEL_NAME_MAIN=gpt-6.1-sol \
+    OPENAI_MODEL_NAME_MAIN=gpt-6.2-sol \
     OPENAI_MODEL_NAME_FAST=gpt-6-luna \
-    OPENAI_MODEL_NAME_HECA_ANNOTATION=gpt-6-astra \
+    OPENAI_MODEL_NAME_HECA_ANNOTATION=gpt-6.2-astra \
     USE_HECA_ANNOTATION_SPECIALIST=TRUE \
     SEARCH_ENDPOINT="https://$SEARCH_SERVICE_NAME.search.windows.net" \
     SEARCH_INDEXER="$SEARCH_INDEXER" \
@@ -918,15 +925,15 @@ assignments=(
   "csai-mre-chatbot $RESOURCE_GROUP $AISERVICES_NAME cognitiveservices 'Cognitive Services OpenAI User'"
   "csai-mre-chatbot $RESOURCE_GROUP $AISERVICES_NAME cognitiveservices 'Cognitive Services User'"
   "csai-mre-chatbot $RESOURCE_GROUP $SEARCH_SERVICE_NAME search 'Search Index Data Contributor'"
-  
+
   # Dashboard
   "csai-mre-dashboard $RESOURCE_GROUP $STORAGE_ACCOUNT storage 'Storage Blob Data Contributor'"
-  
+
   # Utilities
   "csai-mre-utilities $RESOURCE_GROUP $STORAGE_ACCOUNT storage 'Storage Blob Data Contributor'"
   "csai-mre-utilities $RESOURCE_GROUP $AISERVICES_NAME cognitiveservices 'Cognitive Services OpenAI User'"
   "csai-mre-utilities $RESOURCE_GROUP $AISERVICES_NAME cognitiveservices 'Cognitive Services User'"
-  
+
   # === !!! FOR CHAT SEARCH ENGINE AND OPTIONAL SHAREPOINT INTEGRATION !!! ===
   # Required to trigger Azure AI Search indexer runs and inspect their execution status
   "csai-mre-utilities $RESOURCE_GROUP $SEARCH_SERVICE_NAME search 'Search Service Contributor'"
