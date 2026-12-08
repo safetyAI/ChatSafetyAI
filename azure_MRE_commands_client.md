@@ -569,7 +569,6 @@ az webapp config appsettings set \
     OPENAI_MODEL_NAME_FAST="gpt-6-luna" \
     OPENAI_MODEL_NAME_MAIN="gpt-6.1-sol" \
     DEBUG_LLM_PAYLOAD=FALSE \
-    DEBUG_LOG_SIGNED_URLS=FALSE \
     AZURE_DOC_INTEL_ADDRESS="${MAIN_ENDPOINT}" \
     AZURE_MODERATION_ADDRESS="${MAIN_ENDPOINT}contentsafety/text:analyze?api-version=2024-09-01" \
     AZURE_VISION_ADDRESS="${MAIN_ENDPOINT}" \
@@ -582,11 +581,11 @@ az webapp config appsettings set \
 
 When you supply both image values, this command configures the Utilities Web App to call the image model. Bash omits those two arguments when the values are empty, preserving any existing settings.
 
-Keep `DEBUG_LLM_PAYLOAD=FALSE` on both services and `DEBUG_TOOL_CONTEXT=FALSE` on the chatbot for client deployments. If you temporarily enable `DEBUG_LLM_PAYLOAD` for initial verifications, set it back to `FALSE` afterwards to avoid flooding the logs with request payloads and instructions. Apply the settings to each Azure environment, including when promoting an existing Docker image. Changing a setting affects processes started with the new configuration and future logs. `RECORD_LOGS=TRUE` retains chatbot session diagnostics. Disabling session recording still allows container console output.
+Keep `DEBUG_LLM_PAYLOAD=FALSE` on both services and `DEBUG_TOOL_CONTEXT=FALSE` on the chatbot for client deployments. If you temporarily enable `DEBUG_LLM_PAYLOAD` for initial verifications, set it back to `FALSE` afterwards to limit logging of submitted questions and detailed request diagnostics. Apply the settings to each Azure environment, including when promoting an existing Docker image. Changing a setting affects processes started with the new configuration and future logs. `RECORD_LOGS=TRUE` retains chatbot session diagnostics. Disabling session recording still allows container console output.
 
 `DEBUG_TOOL_CONTEXT=TRUE` adds chatbot context diagnostics that can include search terms and retrieved text. Automatic multi-tool calls work with the existing model, endpoint and tool settings. They require no additional environment variable.
 
-Routine diagnostics include operations, HTTP status, retry information and correlation IDs. Keep `DEBUG_LOG_SIGNED_URLS` unset or `FALSE` on both services. The commands explicitly apply `FALSE` to replace any old `TRUE` values during an upgrade.
+Routine diagnostics include operations, HTTP status, retry information and correlation IDs. The privacy update omits proprietary instruction text from request previews and suppresses signed access links in diagnostics even with payload debugging enabled.
 
 To enable chat search engine and memory recording, add these variables:
 
@@ -781,7 +780,6 @@ az containerapp update \
     DISABLE_KEEPALIVE=TRUE \
     RECORD_LOGS=TRUE \
     DEBUG_LLM_PAYLOAD=FALSE \
-    DEBUG_LOG_SIGNED_URLS=FALSE \
     DEBUG_TOOL_CONTEXT=FALSE \
     CHECK_USER_BUDGETS=FALSE \
     SHOW_CUSTOM_DB=TRUE \
