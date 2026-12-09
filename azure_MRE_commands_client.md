@@ -108,7 +108,7 @@ In Azure Portal:
   - `gpt-6.2-astra` for the chatbot HECA and photo annotation specialist
   - `gpt-6-luna` for fast calls on both services and for Utilities dashboard insights
   - `gpt-4o-transcribe` for audio transcription and `text-embedding-3-large` for search embeddings
-  - For optional image generation, use `gpt-image-2.6-sunburst` if available with the required Images API support, or another GPT Image deployment that returns base64 PNG with automatic size, quality and moderation. Copy its actual deployment name into `IMAGE_DEPLOYMENT` and its full HTTPS Images API generation URL into `IMAGE_GENERATIONS_URL`. The URL path must end in `/images/generations`. Include the API version if the deployment URL requires one.
+  - For optional image generation, use `gpt-image-2.6-sunburst` if available with the required Images API support, or a compatible GPT Image deployment such as `gpt-image-2.5-flare`. Verify that the deployment returns base64 PNG with automatic size, quality and moderation. Copy its actual deployment name into `IMAGE_DEPLOYMENT` and its full HTTPS Images API generation URL into `IMAGE_GENERATIONS_URL`. The URL path must end in `/images/generations`. Include the API version if the deployment URL requires one.
   - **NOTE**: if giving custom names to your deployments, abide by [these rules](https://github.com/safetyAI/ChatSafetyAI/blob/main/GPT6_migration_guide.md#2-azure-deployment-name-naming-convention)
   - NOTE: due to region availability, Azure may silently deploy one or more models in a different resource than `AISERVICES_NAME`. Save the names of the new resources created by Azure. At the beginning of Step 9, list each one in `OUTSIDE_RESOURCES` if the chatbot calls it and in `UTILITIES_OUTSIDE_RESOURCES` if Utilities calls it. If both services call it, include it in both lists. An external image-generation resource goes in the Utilities list.
   - NOTE: in "Customize", for all models:
@@ -247,10 +247,10 @@ echo "--- Starting Safe Region Prospector ---"
 for REGION in "${REGIONS[@]}"; do
     echo ""
     echo "Testing Region: $REGION..."
-
+    
     # 1. Create a temporary RG (Fast & Free)
     az group create --name "$TEMP_RG" --location "$REGION" --output none
-
+    
     # 2. Try to create a B1 Plan (Cheapest valid tier)
     az appservice plan create \
         --name "$TEST_PLAN" \
@@ -258,17 +258,17 @@ for REGION in "${REGIONS[@]}"; do
         --location "$REGION" \
         --sku B1 \
         --is-linux > /dev/null 2>&1
-
+    
     # 3. Check Result
     if [ $? -eq 0 ]; then
         echo "✅ SUCCESS! Region '$REGION' allowed creating a B1 plan."
         echo "-------------------------------------------------------"
         echo ">>> WINNING REGION: $REGION"
         echo "-------------------------------------------------------"
-
+        
         # Cleanup
         az group delete --name "$TEMP_RG" --yes --no-wait
-
+        
         # EXPORT THE VARIABLE SO WE CAN USE IT
         export APP_LOCATION=$REGION
         break
@@ -306,9 +306,9 @@ api_configs=(
 
 for config in "${api_configs[@]}"; do
   read -r app_name image_name port <<< "$config"
-
+  
   echo "Deploying Web App: $app_name..."
-
+  
   # Create Web App (automatically goes to West US 3 because of the Plan)
   az webapp create \
     --name "$app_name" \
@@ -535,7 +535,7 @@ UTILITIES_OUTSIDE_RESOURCES=()  # Utilities, e.g. ('my-external-audio' 'my-exter
 for resource in "${OUTSIDE_RESOURCES[@]}" "${UTILITIES_OUTSIDE_RESOURCES[@]}"; do
     echo "🔍 Verifying existence of Outside Resource: '$resource'..."
     check_rg=$(az cognitiveservices account list --query "[?name=='$resource'].resourceGroup" --output tsv)
-
+    
     if [ -z "$check_rg" ]; then
         echo "❌ ERROR: Could not find resource '$resource'. Please check the name."
         exit 1
@@ -549,9 +549,9 @@ done
 
 The chat-sync worker uses `OPENAI_MODEL_NAME_MAIN` twice per analyzed conversation. The first pass extracts safety situations, hazards and controls. The second extracts conversation insights and safety-meeting assessments. The company dashboard report uses `DASHBOARD_INSIGHTS_MODEL` when configured and falls back to the main model when that setting is empty.
 
-**Preserve existing conversation analytics during a model upgrade.** Older Utilities images include the model name in the analytics version, so switching models on an older image can start a paid backfill. Run the updated image before switching the deployment. It retains current results and applies the selected model to new or edited conversations and to work that was already pending. Changes to extraction instructions, schema, domain knowledge, reasoning effort or validator version can still require re-analysis.
+**Preserve existing conversation analytics during a model upgrade.** Before changing Utilities’ `OPENAI_MODEL_NAME_MAIN`, record its exact current value. If older Utilities images produced analytics under custom deployment names, add those names to `ANALYTICS_LEGACY_MODEL_NAMES` as a comma-separated list, preserving any existing entries. For example, an old deployment called `company-sol-prod` would use `ANALYTICS_LEGACY_MODEL_NAMES=company-sol-prod`. Utilities automatically recognizes `gpt-6.1-sol`, `gpt-6.2-sol` and the currently configured deployment name. If these cover your history, you can leave the variable unset. Otherwise, keep the list in place for recovery of older results. Future model upgrades do not require adding names to it.
 
-For migration from older images, Utilities recognizes records produced with `gpt-6.1-sol`, `gpt-6.2-sol` or the currently configured deployment name. If older records were produced with other custom names, set the optional Utilities app setting `ANALYTICS_LEGACY_MODEL_NAMES` to those exact previous names, separated by commas, before the first sync with the new image. Keep the setting available for recovery of older output blobs whose state checkpoint is missing. For the standard 6.1 Sol to 6.2 Sol upgrade, the defaults cover both names.
+Older Utilities images include the model name in the analytics version, so switching models on an older image can start a paid backfill. Make sure the updated image is the first one to run with the new model setting. When the updated image is already at the tag configured on the Web App, apply the Utilities settings together and verify the image at restart. It retains current results and applies the selected model to new or edited conversations and to work that was already pending. Changes to extraction instructions, schema, domain knowledge, reasoning effort or validator version can still require re-analysis.
 
 ```bash
 HOST_UTILITIES=$(az webapp show \
@@ -592,13 +592,18 @@ Keep `DEBUG_LLM_PAYLOAD=FALSE` on both services and `DEBUG_TOOL_CONTEXT=FALSE` o
 
 Routine diagnostics include operations, HTTP status, retry information and correlation IDs. The privacy update omits proprietary instruction text from request previews and suppresses signed access links in diagnostics even with payload debugging enabled.
 
-To enable chat search engine and memory recording, add these variables:
+To enable chat search and memory recording, add these settings to Utilities. The same chat-sync worker produces per-conversation safety analytics. `MIRROR_CHAT_HISTORY_INTERVAL` is in minutes. Both extraction passes use `OPENAI_MODEL_NAME_MAIN` at high reasoning effort, fixed in code. The optional `ANALYTICS_MAX_CHATS_PER_CYCLE` (default 25) and `ANALYTICS_MAX_CONCURRENT_CONVERSATIONS` (4) control throughput. `ANALYTICS_MAX_ATTEMPTS_PER_VERSION` (3), `ANALYTICS_FAILURE_COOLDOWN_AFTER` (3 failures) and `ANALYTICS_FAILURE_COOLDOWN_HOURS` (6) control retries.
 
 ```bash
-MIRROR_CHAT_HISTORY_INTERVAL=5 \
-SEARCH_ENDPOINT="https://${SEARCH_SERVICE_NAME}.search.windows.net" \
-SEARCH_INDEXER="$SEARCH_INDEXER" \
-SEARCH_INDEX="$SEARCH_INDEX"
+az webapp config appsettings set \
+  --name csai-mre-utilities \
+  --resource-group "$RESOURCE_GROUP" \
+  --output none \
+  --settings \
+    MIRROR_CHAT_HISTORY_INTERVAL=5 \
+    SEARCH_ENDPOINT="https://${SEARCH_SERVICE_NAME}.search.windows.net" \
+    SEARCH_INDEXER="$SEARCH_INDEXER" \
+    SEARCH_INDEX="$SEARCH_INDEX"
 ```
 
 For the optional SharePoint integration, add these additional variables (the SEARCH_* variables above are shared by both features):
@@ -673,9 +678,9 @@ Needed when updating folder naming conventions, or performing structural changes
 - Rerun the Search Service configuration script (you may use [these commands](https://github.com/safetyAI/ChatSafetyAI/blob/main/configure_azure_search_enterprise_README.md#verification--debugging-commands) to check everything went fine)
 - Start the Utilities App Service, check the logs, visit `<utilities-service-address>/debug/sharepoint_sync`
 
-To perform the LLM-based qualitative analyses needed by the new version of the dashboard, apply the following settings to Utilities even if SharePoint is disabled. Use the same company name as the chatbot. For `DASHBOARD_INSIGHTS_MODEL`, use `gpt-6-luna` or its exact Azure deployment name.
+**Enable company-level dashboard insights.** With storage and model access configured, the Utilities publisher needs `DASHBOARD_INSIGHTS_ENABLED=TRUE` (default `FALSE`) and an in-house company name. Use the chatbot’s company name in `COMPANY_NAME`. An existing `AZURE_COMPANY_NAME` also supplies it. Set `DASHBOARD_INSIGHTS_MODEL` explicitly to select Luna. When omitted, it uses `OPENAI_MODEL_NAME_MAIN`. This applies even when SharePoint is disabled.
 
-**Changing the company reporting model.** When dashboard insights are enabled, switching the effective reporting model triggers a company report refresh at the next normal scheduler check, even if the source conversations are unchanged. The publisher reads the saved per-conversation analytics and computes report results for the new model. This can incur new LLM charges. The last completed report stays published until its replacement is ready. If a job is in progress, Utilities archives its checkpoint. Leaving the setting empty makes the reporting model follow `OPENAI_MODEL_NAME_MAIN`, so changing Sol in that configuration can also trigger a report refresh.
+**Changing `DASHBOARD_INSIGHTS_MODEL`.** When dashboard insights are enabled, switching the effective reporting model triggers a company report refresh at the next normal scheduler check, even if the source conversations are unchanged. The publisher reads the saved per-conversation analytics and computes report results for the new model. This can incur new LLM charges. The last completed report stays published until its replacement is ready. If a job is in progress, Utilities archives its checkpoint. Leaving the setting empty makes the reporting model follow `OPENAI_MODEL_NAME_MAIN`, so changing `OPENAI_MODEL_NAME_MAIN` can also trigger a report refresh if `DASHBOARD_INSIGHTS_MODEL` is unspecified.
 
 ```bash
 az webapp config appsettings set \
@@ -685,11 +690,9 @@ az webapp config appsettings set \
   --settings \
     COMPANY_NAME="$COMPANY_NAME" \
     DASHBOARD_INSIGHTS_ENABLED=TRUE \
-    DASHBOARD_INSIGHTS_MAX_WORKERS=2 \
+    DASHBOARD_INSIGHTS_MODEL="gpt-6-luna" \
     DASHBOARD_INSIGHTS_MAX_NEW_CALLS=100 \
     DASHBOARD_INSIGHTS_INTERVAL_SECONDS=43200 \
-    DASHBOARD_INSIGHTS_REASONING_EFFORT=medium \
-    DASHBOARD_INSIGHTS_MODEL="gpt-6-luna" \
     DASHBOARD_INSIGHTS_MIN_CHANGED_CONVERSATIONS=1 \
     DASHBOARD_INSIGHTS_MAX_REPORT_AGE_HOURS=12
 ```
@@ -925,15 +928,15 @@ assignments=(
   "csai-mre-chatbot $RESOURCE_GROUP $AISERVICES_NAME cognitiveservices 'Cognitive Services OpenAI User'"
   "csai-mre-chatbot $RESOURCE_GROUP $AISERVICES_NAME cognitiveservices 'Cognitive Services User'"
   "csai-mre-chatbot $RESOURCE_GROUP $SEARCH_SERVICE_NAME search 'Search Index Data Contributor'"
-
+  
   # Dashboard
   "csai-mre-dashboard $RESOURCE_GROUP $STORAGE_ACCOUNT storage 'Storage Blob Data Contributor'"
-
+  
   # Utilities
   "csai-mre-utilities $RESOURCE_GROUP $STORAGE_ACCOUNT storage 'Storage Blob Data Contributor'"
   "csai-mre-utilities $RESOURCE_GROUP $AISERVICES_NAME cognitiveservices 'Cognitive Services OpenAI User'"
   "csai-mre-utilities $RESOURCE_GROUP $AISERVICES_NAME cognitiveservices 'Cognitive Services User'"
-
+  
   # === !!! FOR CHAT SEARCH ENGINE AND OPTIONAL SHAREPOINT INTEGRATION !!! ===
   # Required to trigger Azure AI Search indexer runs and inspect their execution status
   "csai-mre-utilities $RESOURCE_GROUP $SEARCH_SERVICE_NAME search 'Search Service Contributor'"
