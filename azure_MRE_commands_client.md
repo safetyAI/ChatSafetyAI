@@ -974,22 +974,26 @@ grant_outside_inference csai-mre-chatbot "${OUTSIDE_RESOURCES[@]}" &&
   grant_outside_inference csai-mre-utilities "${UTILITIES_OUTSIDE_RESOURCES[@]}"
 ```
 
-##### Optional compatibility settings
+##### Optional compatibility and reasoning settings
 
-Leave these unset for the current defaults. Apply the first two only when a client requests the older behavior. They activate whenever the variable exists, including an empty value or `FALSE`. Remove the setting to restore the current behavior.
+Leave all six variables unset to use the current defaults. The first two settings are **presence-based**. Even an empty value or `FALSE` enables the older behavior. Remove the variable to restore the default.
 
-| Setting | Service | Effect |
-| --- | --- | --- |
-| `ENABLE_IMAGE_OFF_TOPIC_CHECK` | Utilities and the chatbot's legacy image-processing path | Restores image topic screening. Existing image safety checks continue independently. |
-| `USE_LEGACY_PHOTO_ANNOTATIONS` | Chatbot | Restores per-object colors and inline labels on newly annotated photos. |
-| `TOOL_WORKFLOW_CONTINUATION=FALSE` | Chatbot | Disables follow-up tool planning. |
-| `WEB_SEARCH_SINGLE_TOOL_DIRECT_RESPONSE=FALSE` | Chatbot | Restores a separate final-answer step for an eligible single web search. |
+| Environment variable | Service | Default when unset | Effect of an override |
+| --- | --- | --- | --- |
+| `ENABLE_IMAGE_OFF_TOPIC_CHECK` | Utilities and the chatbot's legacy image-processing path | Topic screening off | Defining the variable restores image topic screening. Image safety checks remain active either way. |
+| `USE_LEGACY_PHOTO_ANNOTATIONS` | Chatbot | Numbered markers and a shared legend | Defining the variable restores per-object colors and inline labels on newly annotated photos. |
+| `TOOL_WORKFLOW_CONTINUATION` | Chatbot | `TRUE` | Set to `FALSE` to disable follow-up tool planning. |
+| `WEB_SEARCH_SINGLE_TOOL_DIRECT_RESPONSE` | Chatbot | `TRUE` | Set to `FALSE` to use a separate final-answer step for a single web search. This switch applies only when continuation is disabled and no custom database is selected. |
+| `HECA_REASONING_EFFORT` | Chatbot | `medium` | Set to `high` to restore the previous effort for the specialist's combined HECA assessment and photo annotation. Standalone specialist photo annotation stays at `high`. |
+| `WEB_SEARCH_REASONING_EFFORT` | Chatbot | `low` | Applies to web searches, regulatory searches and searches for replacement links. Set to `medium` to restore the previous effort. |
 
-Verify Configuration manually in the Azure AI Portal. On the Container:
- - Go to Portal > Container App > Identity
- - Ensure System-assigned is On and principal ID is shown
- - On the Target Resource (Search, AI, Storage):
- - Go to Access Control (IAM) > Role assignments
+`HECA_REASONING_EFFORT` accepts `medium` or `high`. `WEB_SEARCH_REASONING_EFFORT` accepts `none`, `low`, `medium` or `high`. Choose a value supported by the deployed model. Blank or invalid values fall back to the defaults above. Invalid values also produce a warning.
+
+##### Verify managed identities and permissions in the Azure portal
+
+1. Open each Container App and the Utilities Web App. Under **Identity → System assigned**, verify that **Status** is **On** and record the **Object (principal) ID**.
+2. On each target resource (Azure AI Search, Foundry and Storage), open **Access control (IAM) → Role assignments**. Verify that each app's principal ID has the roles assigned in Step 10.
+3. If a model is deployed on a separate Foundry resource, verify **Cognitive Services OpenAI User** on that resource for the app that calls it. For image generation, check the Utilities identity.
 
 
 #### 11) Set up Azure Entra ID for the two user-facing apps
