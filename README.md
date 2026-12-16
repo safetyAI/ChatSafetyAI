@@ -53,7 +53,7 @@ Note: we do not currently offer plans for individuals, SafetyAI membership is fo
 - Improved tool selection to avoid redundant photo annotations during HECA assessments.
 - Fixed an issue where file upload previews could become partially hidden during ongoing responses.
 - Improved application logs.
-- Improved conversation analytics compatibility across AI model upgrades.
+- Existing conversation analytics are now preserved across AI model upgrades, avoiding unnecessary reprocessing and associated costs.
 
 ### 12-06-26
 - Photo uploads now skip topic check by default to avoid annoying false alarms. Moderation (NSFW, adversarial...) and face/logo blurring still apply.
