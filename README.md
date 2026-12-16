@@ -43,6 +43,18 @@ Note: we do not currently offer plans for individuals, SafetyAI membership is fo
 - [ ] incognito mode 
 - [ ] advanced voice mode
 
+### 12-16-26
+- PDF generation now supports Word (DOCX) templates, reusing available logos, images, colors, fonts, headers, footers and layout.
+- Custom database selections are now remembered for each conversation, even across sessions.
+- Faster web and regulatory searches, with configurable reasoning effort (as env vars).
+- Improved tool selection to reduce redundant web searches following regulatory searches.
+- Faster source link verification and automatic repair of broken links.
+- Faster HECA assessments and standalone photo annotations, with configurable reasoning effort (as env var).
+- Improved tool selection to avoid redundant photo annotations during HECA assessments.
+- Fixed an issue where file upload previews could become partially hidden during ongoing responses.
+- Improved application logs.
+- Improved conversation analytics compatibility across AI model upgrades.
+
 ### 12-06-26
 - Photo uploads now skip topic check by default to avoid annoying false alarms. Moderation (NSFW, adversarial...) and face/logo blurring still apply.
 - Photo annotations now group matching objects by color and number, with one legend entry per class and a count for repeated objects.
