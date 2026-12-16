@@ -602,8 +602,7 @@ az webapp config appsettings set \
   --settings \
     MIRROR_CHAT_HISTORY_INTERVAL=5 \
     SEARCH_ENDPOINT="https://${SEARCH_SERVICE_NAME}.search.windows.net" \
-    SEARCH_INDEXER="$SEARCH_INDEXER" \
-    SEARCH_INDEX="$SEARCH_INDEX"
+    SEARCH_INDEXER="$SEARCH_INDEXER"
 ```
 
 For the optional SharePoint integration, add these additional variables (the SEARCH_* variables above are shared by both features):
