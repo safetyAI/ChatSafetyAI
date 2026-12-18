@@ -832,6 +832,74 @@ az containerapp update \
     USE_MANAGED_IDENTITY=TRUE
 ```
 
+
+##### Optional — Force a full dashboard safety analytics scan
+
+The dashboard maintains a persistent numerical safety analytics
+cache to reduce startup time and Azure Blob Storage operations.
+
+During the first initialization, the dashboard scans all authorized
+users' safety analytics directories. Subsequent sessions normally
+use incremental updates to avoid repeatedly scanning every user.
+
+The optional `DEVELOPER_FORCE_SCAN` environment variable forces
+the dashboard to check every authorized user's safety analytics
+directory, regardless of recent ChatSafetyAI consumption.
+
+This can be useful when:
+
+- The initial historical analytics extraction was still in progress
+  when the dashboard was first opened.
+- Some analytics files were generated after the dashboard's previous
+  incremental update.
+- Historical analytics files were modified or deleted.
+- An administrator needs to investigate potentially stale numerical
+  dashboard statistics.
+
+The scan compares file versions against previously cached records.
+Unchanged records are reused when reliable version information is
+available.
+
+**This operation does not trigger LLM requests, regenerate
+conversation analytics, or regenerate qualitative company reports.**
+
+It can increase dashboard startup time and Azure Blob Storage
+operations, especially for deployments with many users.
+
+**Enable temporarily**
+
+```bash
+az containerapp update \
+  --name csai-mre-dashboard \
+  --resource-group "$RESOURCE_GROUP" \
+  --set-env-vars DEVELOPER_FORCE_SCAN=TRUE
+```
+
+After the updated revision becomes active, open the dashboard and
+allow the analytics synchronization to complete.
+
+Check the dashboard diagnostics and application logs for listing,
+download, parsing or cache persistence errors.
+
+**Disable after successful reconciliation**
+
+```bash
+az containerapp update \
+  --name csai-mre-dashboard \
+  --resource-group "$RESOURCE_GROUP" \
+  --set-env-vars DEVELOPER_FORCE_SCAN=FALSE
+```
+
+The default value is `FALSE`.
+
+Do not leave this setting enabled during normal operation because
+it forces a full analytics scan for every new dashboard session.
+
+This setting applies specifically to the numerical safety analytics
+cache. It does not independently rebuild every legacy usage-statistics
+cache or initiate qualitative report generation.
+
+
 #### 10) Assign managed identity roles 
 
 ```bash
