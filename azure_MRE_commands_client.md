@@ -899,6 +899,106 @@ This setting applies specifically to the numerical safety analytics
 cache. It does not independently rebuild every legacy usage-statistics
 cache or initiate qualitative report generation.
 
+###### IMPORTANT: Dashboard initialization and historical conversations
+
+The Utilities API extracts safety analytics from conversations asynchronously.
+The dashboard maintains a separate numerical analytics cache to ensure fast
+startup and avoid repeatedly downloading thousands of JSON files.
+
+**For new installations with no historical conversations**, no special
+initialization procedure is required.
+
+**For installations with existing historical conversations**, follow the
+procedure below once storage permissions and authentication are configured.
+
+1. Deploy and configure the Utilities API, including chat synchronization.
+2. Allow Utilities to finish processing historical conversations.
+3. Monitor extraction progress through `GET /debug/chat_sync`. Check
+   `recent_runs[0].analytics_progress` for completed processing, with
+   `checked` equal to `total_conversations` and `deferred=0`. Investigate
+   outstanding failures, blocked conversations and other deferred records.
+4. Only then open the dashboard for the first time. Its initial session
+   automatically scans all authorized users and establishes the historical
+   numerical analytics cache.
+5. Verify the dashboard logs as described below.
+
+**Why does initialization order matter?**
+
+After initialization, the dashboard normally checks analytics directories
+only for new users and users whose chatbot consumption has increased.
+Processing historical conversations through Utilities does not increase
+chatbot consumption.
+
+Consequently, opening the dashboard before historical extraction finishes
+can leave previously existing conversations missing from the numerical
+analytics.
+
+Subsequent chatbot consumption by an affected user naturally triggers a
+reconciliation of their entire analytics directory. However, inactive users
+may retain missing records indefinitely.
+
+###### One-off recovery with DEVELOPER_FORCE_SCAN
+
+If the dashboard was initialized prematurely, or following a substantial
+historical migration, backfill or regeneration of analytics, a one-off
+forced reconciliation may be necessary.
+
+First confirm that Utilities has finished producing the expected analytics
+files.
+
+During a maintenance window, temporarily enable the following environment
+variable on the **dashboard**.
+
+```bash
+az containerapp update \
+  --name csai-mre-dashboard \
+  --resource-group "$RESOURCE_GROUP" \
+  --set-env-vars DEVELOPER_FORCE_SCAN=TRUE
+```
+
+Open the dashboard once and allow initialization to finish. Avoid refreshing
+the page or opening additional sessions during this operation.
+
+Check the dashboard logs for `[SA] Result` and verify that:
+
+- `scan_users` and `successful_listings` match the authorized user count.
+- `failed_listings=0`
+- `diagnostics=0`
+- `initial_full_scan_complete=TRUE`
+- `cache_saved=TRUE` whenever `write_attempted=TRUE`.
+
+Wait for `[STARTUP] ready` and investigate any reported errors.
+
+**Immediately restore normal operation after the attempt**, including
+if the reconciliation failed.
+
+```bash
+az containerapp update \
+  --name csai-mre-dashboard \
+  --resource-group "$RESOURCE_GROUP" \
+  --set-env-vars DEVELOPER_FORCE_SCAN=FALSE
+```
+
+The forced scan:
+
+- Checks every authorized user's analytics directory.
+- Reuses unchanged cached JSON files.
+- Downloads missing and modified analytics files.
+- Removes obsolete cache entries when deletions are confirmed.
+- Preserves company-level access restrictions.
+- Makes no LLM calls and does not regenerate qualitative reports.
+- Cannot generate analytics files that Utilities has not yet produced.
+
+Depending on the number of users and conversations, this operation may
+take several minutes or longer and incur Azure Storage charges.
+
+**Never leave `DEVELOPER_FORCE_SCAN=TRUE` during normal operation.**
+Every new dashboard session would trigger a full scan, significantly
+degrading startup performance.
+
+Routine daily full scans are deliberately avoided to preserve dashboard
+responsiveness. Occasional delays in numerical analytics availability are
+an accepted trade-off for fast incremental updates.
 
 #### 10) Assign managed identity roles 
 
